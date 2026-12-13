@@ -3,7 +3,7 @@
 A shim on top of [`ldraw3` (pyldraw3)][pyldraw3] that allows programmatic model
 building using an intuitive snap together paradigm.
 
-[pyldraw3](https://hbmartin.github.io/pyldraw3/)
+[pyldraw3]: https://hbmartin.github.io/pyldraw3/
 
 ## Install
 
@@ -38,7 +38,7 @@ uv run ldraw stubs --out ldraw-stubs
 ```
 
 
-Create the top-level __init__.pyi required by uv_build so it recognizes
+Create the top-level `__init__.pyi` required by uv_build so it recognizes
 ldraw-stubs as a PEP 561 stub package:
 
 ```bash
@@ -63,10 +63,13 @@ touch ldraw-stubs/py.typed
 uvx watchfiles "uv run example.py" --filter python .
 ```
 
-Open the `*.mpd` file and then edit `example.py` to see changes in real-time.
+Open the `*.mpd` file in [LDView] and then edit `example.py` to see changes in
+real-time.
+
+[LDView]: https://tcobbs.github.io/ldview/
 
 
-## Use
+## Use from another project
 
 Create another project with a `pyproject.toml` file like:
 
