@@ -22,7 +22,7 @@ class SnapLibrary:
         self._cache: dict[str, list[SnapPoint]] = {}
 
     @classmethod
-    def from_ldraw_session(cls, shadow_dir: Path) -> "SnapLibrary":
+    def from_ldraw_session(cls, shadow_dir: Path) -> SnapLibrary:
         """Create a SnapLibrary backed by an LDrawSession (slow; for stub generation)."""
         from ldraw import LDrawSession
 

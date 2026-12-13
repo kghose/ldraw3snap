@@ -1,8 +1,11 @@
+"""."""
+
+
 from __future__ import annotations
 
 import math
 import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Callable
 
@@ -137,6 +140,131 @@ class PlacedPart:
         return format_port_table(self.snaps, self.world.transform)
 
 
+@dataclass(frozen=True)
+class SnapSelector:
+    """Deferred selector resolving a snap port on a PlacedPart, supporting chained offsets."""
+
+    kind: str
+    index: int = 0
+    _use_holes_group: bool = False
+    _ops: tuple[tuple[V3, V3, V3], ...] = ()
+
+    def offset(
+        self, studs: V3 = ZERO, ldu: V3 = ZERO, rot: V3 = ZERO
+    ) -> SnapSelector:
+        return replace(self, _ops=(*self._ops, (studs, ldu, rot)))
+
+    def flip(self) -> SnapSelector:
+        return self.offset(rot=V3(0, 180, 0))
+
+    def __call__(self, part: PlacedPart) -> Port:
+        candidates = part.holes if self._use_holes_group else part.ports(self.kind)
+        try:
+            port = candidates[self.index]
+        except IndexError as exc:
+            label = "holes" if self._use_holes_group else self.kind
+            raise IndexError(
+                f"Port {label}[{self.index}] out of range; "
+                f"part has {len(candidates)} '{label}' port(s)."
+            ) from exc
+        for studs, ldu, rot in self._ops:
+            port = port.offset(studs=studs, ldu=ldu, rot=rot)
+        return port
+
+
+def _make_selector(
+    kind: str,
+    index: int = 0,
+    *,
+    use_holes_group: bool = False,
+    studs: V3 = ZERO,
+    ldu: V3 = ZERO,
+    rot: V3 = ZERO,
+) -> SnapSelector:
+    ops = ((studs, ldu, rot),) if (studs != ZERO or ldu != ZERO or rot != ZERO) else ()
+    return SnapSelector(
+        kind=kind, index=index, _use_holes_group=use_holes_group, _ops=ops
+    )
+
+
+def Hole(
+    index: int = 0, *, studs: V3 = ZERO, ldu: V3 = ZERO, rot: V3 = ZERO
+) -> SnapSelector:
+    """Selects `part.holes[index]` (pin or axle holes) for `by=`."""
+    return _make_selector(
+        "hole", index, use_holes_group=True, studs=studs, ldu=ldu, rot=rot
+    )
+
+
+def AxleHole(
+    index: int = 0, *, studs: V3 = ZERO, ldu: V3 = ZERO, rot: V3 = ZERO
+) -> SnapSelector:
+    """Selects `part.axle_holes[index]` for `by=`."""
+    return _make_selector("axle_hole", index, studs=studs, ldu=ldu, rot=rot)
+
+
+def Axle(
+    index: int = 0, *, studs: V3 = ZERO, ldu: V3 = ZERO, rot: V3 = ZERO
+) -> SnapSelector:
+    """Selects `part.axles[index]` for `by=`."""
+    return _make_selector("axle", index, studs=studs, ldu=ldu, rot=rot)
+
+
+def Pin(
+    index: int = 0, *, studs: V3 = ZERO, ldu: V3 = ZERO, rot: V3 = ZERO
+) -> SnapSelector:
+    """Selects `part.pins[index]` for `by=`."""
+    return _make_selector("pin", index, studs=studs, ldu=ldu, rot=rot)
+
+
+def Stud(
+    index: int = 0, *, studs: V3 = ZERO, ldu: V3 = ZERO, rot: V3 = ZERO
+) -> SnapSelector:
+    """Selects `part.ports('stud')[index]` for `by=`."""
+    return _make_selector("stud", index, studs=studs, ldu=ldu, rot=rot)
+
+
+def AntiStud(
+    index: int = 0, *, studs: V3 = ZERO, ldu: V3 = ZERO, rot: V3 = ZERO
+) -> SnapSelector:
+    """Selects `part.ports('anti_stud')[index]` for `by=`."""
+    return _make_selector("anti_stud", index, studs=studs, ldu=ldu, rot=rot)
+
+
+def Clip(
+    index: int = 0, *, studs: V3 = ZERO, ldu: V3 = ZERO, rot: V3 = ZERO
+) -> SnapSelector:
+    """Selects `part.ports('clip')[index]` for `by=`."""
+    return _make_selector("clip", index, studs=studs, ldu=ldu, rot=rot)
+
+
+def Snap(
+    kind: str, index: int = 0, *, studs: V3 = ZERO, ldu: V3 = ZERO, rot: V3 = ZERO
+) -> SnapSelector:
+    """Selects `part.ports(kind)[index]` for any LDCad snap kind."""
+    return _make_selector(kind, index, studs=studs, ldu=ldu, rot=rot)
+
+
+PartBy = SnapSelector | Callable[[PlacedPart], Port]
+ModuleBy = str | Callable[["Module"], Port]
+
+
+def _resolve_world_port(
+    at: Port | None,
+    local_port: Port | None,
+    studs: V3 = ZERO,
+    ldu: V3 = ZERO,
+    rot: V3 = ZERO,
+) -> Port:
+    target = Port(at.transform if at else np.eye(4)).offset(
+        studs=studs, ldu=ldu, rot=rot
+    )
+    if local_port is None:
+        return target
+    # Solve: world @ local_port = target  =>  world = target @ inv(local_port)
+    return Port(target.transform @ np.linalg.inv(local_port.transform))
+
+
 def _transform_to_ldraw(mat: np.ndarray) -> tuple[Vector, Matrix]:
     pos = Vector(*mat[:3, 3].tolist())
     rot = Matrix(mat[:3, :3].tolist())
@@ -224,56 +352,74 @@ class Build:
         """Creates a new Module sharing this Build's SnapLibrary."""
         return Module(name=name, snap_lib=self.snap_lib)
 
+    def _resolve_part_placement(
+        self,
+        part,
+        color: ColorType,
+        at: Port | None,
+        by: PartBy | None,
+        studs: V3,
+        ldu: V3,
+        rot: V3,
+        *,
+        require_snaps: bool,
+    ) -> tuple[Port, list[SnapPoint]]:
+        snaps: list[SnapPoint] = []
+        if require_snaps or by is not None:
+            if self.snap_lib is None:
+                raise RuntimeError(
+                    "Build has no SnapLibrary configured; use Build.with_default_snaps()."
+                )
+            snaps = self.snap_lib.get_snaps(_part_filename(part))
+
+        local_selected: Port | None = None
+        if by is not None:
+            if isinstance(by, str):
+                raise TypeError(
+                    "String port names are only supported for modules; "
+                    "use Hole(i), Axle(i), Pin(i), etc. for parts."
+                )
+            local_selected = by(PlacedPart(world=Port(np.eye(4)), snaps=snaps))
+
+        world_port = _resolve_world_port(at, local_selected, studs, ldu, rot)
+        self._items.append(
+            _PieceRecord(part=part, color=color, transform=world_port.transform)
+        )
+        return world_port, snaps
+
     def place(
         self,
         part,
         color: ColorType,
         at: Port | None = None,
+        by: PartBy | None = None,
         studs: V3 = ZERO,
         ldu: V3 = ZERO,
         rot: V3 = ZERO,
     ) -> Port:
-        base = at.transform if at else np.eye(4)
-        p = Port(base).offset(studs=studs, ldu=ldu, rot=rot)
-        self._items.append(_PieceRecord(part=part, color=color, transform=p.transform))
-        return p
+        """Places `part` and returns its world `Port` (resolving snaps only when `by` is given)."""
+        world_port, _ = self._resolve_part_placement(
+            part, color, at, by, studs, ldu, rot, require_snaps=False
+        )
+        return world_port
 
     def place_part(
         self,
         part,
         color: ColorType,
         at: Port | None = None,
-        by: Callable[[PlacedPart], Port] | None = None,
+        by: PartBy | None = None,
         studs: V3 = ZERO,
         ldu: V3 = ZERO,
         rot: V3 = ZERO,
     ) -> PlacedPart:
         """
         Places `part` and returns a `PlacedPart` with resolved LDCad snap ports.
-        If `by` is provided (e.g., `by=lambda p: p.holes[0]`), solves the part's world transform
-        so that the chosen port on the new part lands directly on `at` (plus any `studs`/`ldu`/`rot`).
+        If `by` is provided (e.g., `by=Hole(0)` or `by=Axle(0).offset(...)`), solves the
+        part's world transform so the chosen port lands on `at` (plus any `studs`/`ldu`/`rot`).
         """
-        if self.snap_lib is None:
-            raise RuntimeError(
-                "Build has no SnapLibrary configured; use Build.with_default_snaps()."
-            )
-
-        snaps = self.snap_lib.get_snaps(_part_filename(part))
-        target = Port(at.transform if at else np.eye(4)).offset(
-            studs=studs, ldu=ldu, rot=rot
-        )
-
-        if by is not None:
-            # Evaluate `by` on a dummy origin-placed part to get the chosen port in local space
-            local_selected = by(PlacedPart(world=Port(np.eye(4)), snaps=snaps))
-            # Solve: world @ local_selected = target  =>  world = target @ inv(local_selected)
-            world_mat = target.transform @ np.linalg.inv(local_selected.transform)
-            world_port = Port(world_mat)
-        else:
-            world_port = target
-
-        self._items.append(
-            _PieceRecord(part=part, color=color, transform=world_port.transform)
+        world_port, snaps = self._resolve_part_placement(
+            part, color, at, by, studs, ldu, rot, require_snaps=True
         )
         return PlacedPart(world=world_port, snaps=snaps)
 
@@ -281,7 +427,7 @@ class Build:
         self,
         module: Module,
         at: Port | None = None,
-        by: str | None = None,
+        by: ModuleBy | None = None,
         studs: V3 = ZERO,
         ldu: V3 = ZERO,
         rot: V3 = ZERO,
@@ -291,21 +437,24 @@ class Build:
         If `by` is specified (e.g., `by="mount_left"`), aligns that exposed module port
         onto `at` (plus any `studs`/`ldu`/`rot`).
         """
-        target = Port(at.transform if at else np.eye(4)).offset(
-            studs=studs, ldu=ldu, rot=rot
-        )
-
+        local_selected: Port | None = None
         if by is not None:
-            if by not in module.ports:
-                raise KeyError(
-                    f"Port '{by}' not found in module '{module.name}'. "
-                    f"Available: {list(module.ports.keys())}"
+            if isinstance(by, str):
+                if by not in module.ports:
+                    raise KeyError(
+                        f"Port '{by}' not found in module '{module.name}'. "
+                        f"Available: {list(module.ports.keys())}"
+                    )
+                local_selected = module.ports[by]
+            elif isinstance(by, SnapSelector):
+                raise TypeError(
+                    "Snap selectors like Axle(0)/Hole(0) apply to parts; "
+                    "pass an exposed port name string for modules."
                 )
-            local_selected = module.ports[by]
-            world_mat = target.transform @ np.linalg.inv(local_selected.transform)
-            world_port = Port(world_mat)
-        else:
-            world_port = target
+            else:
+                local_selected = by(module)
+
+        world_port = _resolve_world_port(at, local_selected, studs, ldu, rot)
 
         self._items.append(
             _SubmoduleRecord(module=module, transform=world_port.transform)
@@ -408,3 +557,6 @@ class Module(Build):
         """Registers a Port on this module so parent assemblies can connect to it."""
         self.ports[name] = port
         return port
+
+    def __getitem__(self, port_name: str) -> Port:
+        return self.ports[port_name]
