@@ -57,6 +57,13 @@ Indicate that there is typing information
 touch ldraw-stubs/py.typed
 ```
 
+## Play with example
+
+```bash
+uvx watchfiles "uv run example.py" --filter python .
+```
+
+Open the `*.mpd` file and then edit `example.py` to see changes in real-time.
 
 
 ## Use
