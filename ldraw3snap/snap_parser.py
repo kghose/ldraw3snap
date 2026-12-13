@@ -1,10 +1,26 @@
 import re
 from dataclasses import dataclass
+from enum import Enum, auto
 from pathlib import Path
 
 import numpy as np
 
 ATTR_RE = re.compile(r"\[(\w+)=([^\]]+)\]")
+
+
+class _Sentinel(Enum):
+    UNSET = auto()
+
+
+_UNSET = _Sentinel.UNSET
+
+
+def _default_ldraw_dir() -> Path | None:
+    """Resolve the configured LDraw library directory without loading the catalog."""
+    from ldraw import LDrawSession
+
+    path = Path(LDrawSession().paths.ldraw_path)
+    return path if path.is_dir() else None
 
 
 @dataclass(frozen=True)
@@ -16,9 +32,16 @@ class SnapPoint:
 
 
 class SnapLibrary:
-    def __init__(self, shadow_dir: Path, ldraw_dir: Path | None = None):
+    def __init__(
+        self,
+        shadow_dir: Path,
+        ldraw_dir: Path | None | _Sentinel = _UNSET,
+    ):
         self.shadow_dir: Path = Path(shadow_dir)
-        self.ldraw_dir: Path | None = Path(ldraw_dir) if ldraw_dir is not None else None
+        if ldraw_dir is _UNSET:
+            self.ldraw_dir: Path | None = _default_ldraw_dir()
+        else:
+            self.ldraw_dir = Path(ldraw_dir) if ldraw_dir is not None else None
         self._cache: dict[str, list[SnapPoint]] = {}
 
     @classmethod
