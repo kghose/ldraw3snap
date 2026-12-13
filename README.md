@@ -1,29 +1,30 @@
 # LDraw3Snap
 
-A shim on top of [`ldraw3` (pyldraw3)][pyldraw3] that allows programmatic model
-building using an intuitive snap together paradigm.
+Build LEGO models in Python using an intuitive snap-together paradigm.
+
+I wrote this to build LEGO Technic MOCs. I love the command line/text mode
+aesthetic and often prefer it to a GUI interface.
+
+
+## Design/Credits
+
+This uses the excellent [pyldraw3 library][pyldraw3] for most of the heavy
+lifting and [LDCad's shadow library][shadow] for determining the snap points
+where pieces go together.
 
 [pyldraw3]: https://hbmartin.github.io/pyldraw3/
+[shadow]: https://github.com/RolandMelkert/LDCadShadowLibrary
 
 ## Install
 
-1. Clone this repo
-1. Clone the [LDCad shadow library][shadow] somewhere 
+Clone this repo with recursive enabled so that the [LDCad shadow
+library][shadow] is also pulled in as a submodule.
 
+```bash
+git clone --recurse-submodules ...
+```
 
-**NOTES:** 
-
-1. I've hard coded paths in `core.py` that need to be adjusted to the local
-   install. 
-1. I _think_ you don't need to generate the ldraw library (`ldraw generate
-   --yes`) because we use the shadow library for data related stuff.
-
-
-[shadow]: https://github.com/RolandMelkert/LDCadShadowLibrary
-
-
-## Generate the piece metadata
-
+### Generate the piece metadata
 
 Download the LDraw parts library via `pyldraw3`
 
@@ -36,7 +37,6 @@ Generate the base ldraw-stubs/ package using pyldraw3's stub generator:
 ```bash
 uv run ldraw stubs --out ldraw-stubs
 ```
-
 
 Create the top-level `__init__.pyi` required by uv_build so it recognizes
 ldraw-stubs as a PEP 561 stub package:
@@ -58,6 +58,9 @@ touch ldraw-stubs/py.typed
 ```
 
 ## Play with example
+
+
+Setup a trigger to rebuild when the model files change
 
 ```bash
 uvx watchfiles "uv run example.py" --filter python .
@@ -91,5 +94,4 @@ venvPath = "."
 venv = ".venv"
 reportMissingModuleSource = "none"
 ```
-
 

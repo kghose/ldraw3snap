@@ -18,8 +18,7 @@ from .snap_parser import _UNSET, SnapLibrary, SnapPoint, _Sentinel
 STUDS = 20.0
 ColorType = Colour | int
 
-# Hardcoded path because I'm the only user ...
-SHADOW_LIB_PATH = "~/code/LDCadShadowLibrary"
+SHADOW_LIB_PATH = "LDCadShadowLibrary"
 
 
 @dataclass(frozen=True)
