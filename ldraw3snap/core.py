@@ -1,22 +1,24 @@
 """."""
 
-
 from __future__ import annotations
 
 import math
 import os
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Callable, TypeAlias
 
 import numpy as np
-from ldraw import Matrix, Model, Piece, Vector
+from ldraw import Matrix, Piece, Vector
 from ldraw.colour import Colour
+from numpy.typing import NDArray
 
 from .snap_parser import _UNSET, SnapLibrary, SnapPoint, _Sentinel
 
 STUDS = 20.0
-ColorType = Colour | int
+type ColorType = Colour | int
+type PartLike = str
+type FloatArray = NDArray[np.float64]
 
 SHADOW_LIB_PATH = "LDCadShadowLibrary"
 
@@ -78,11 +80,11 @@ class Port:
         return self.offset(rot=V3(0, 180, 0))
 
 
-def _fmt_vec(vec: np.ndarray, decimals: int = 2) -> str:
-    rounded = np.round(vec, decimals)
+def _fmt_vec(vec: FloatArray, decimals: int = 2) -> str:
     # Convert -0.0 to 0.0 and format as clean Python floats
-    clean = [0.0 if v == 0 else float(v) for v in rounded]
+    clean = [round(float(x), decimals) or 0.0 for x in vec.flat]
     return f"({', '.join(f'{v:g}' for v in clean)})"
+
 
 def format_port_table(snaps: list[SnapPoint], world: np.ndarray | None = None) -> str:
     """Formats sorted snap ports into a human-readable table for .describe() and .pyi stubs."""
@@ -104,8 +106,7 @@ def format_port_table(snaps: list[SnapPoint], world: np.ndarray | None = None) -
     return "\n".join(lines) if lines else "No LDCad snaps found"
 
 
-
-CoordInput: TypeAlias = "V3 | tuple[float, float, float] | list[float] | np.ndarray"
+type CoordInput = "V3 | tuple[float, float, float] | list[float] | np.ndarray"
 
 
 def _to_vec3(val: CoordInput, name: str = "coordinate") -> np.ndarray:
@@ -126,7 +127,7 @@ class _PortQuery:
 
 
 def _parse_port_query(
-    *pos: int | float | CoordInput,
+    *pos: float | CoordInput,
     studs: CoordInput | None = None,
     ldu: CoordInput | None = None,
     axis: CoordInput | None = None,
@@ -191,7 +192,7 @@ def _parse_port_query(
 
 def _format_snap_choices(snaps: list[SnapPoint], limit: int = 8) -> str:
     ordered = sorted(snaps, key=lambda s: tuple(np.round(s.local_transform[:3, 3], 2)))
-    lines = []
+    lines: list[str] = []
     for s in ordered[:limit]:
         pos = s.local_transform[:3, 3]
         z_dir = s.local_transform[:3, 2]
@@ -224,7 +225,7 @@ def _filter_snaps(
 
 def _filter_by_axis(snaps: list[SnapPoint], target_axis: np.ndarray) -> list[SnapPoint]:
     u = target_axis / np.linalg.norm(target_axis)
-    matched = []
+    matched: list[SnapPoint] = []
     for s in snaps:
         z = s.local_transform[:3, 2]
         norm = np.linalg.norm(z)
@@ -304,9 +305,7 @@ def _resolve_snap_port(
 
     if query.target_axis is not None:
         axis_matched = [
-            (d, s)
-            for d, s in within_tol
-            if _filter_by_axis([s], query.target_axis)
+            (d, s) for d, s in within_tol if _filter_by_axis([s], query.target_axis)
         ]
         if not axis_matched:
             axes_str = ", ".join(
@@ -475,9 +474,7 @@ class SnapSelector:
     _use_holes_group: bool = False
     _ops: tuple[tuple[V3, V3, V3], ...] = ()
 
-    def offset(
-        self, studs: V3 = ZERO, ldu: V3 = ZERO, rot: V3 = ZERO
-    ) -> SnapSelector:
+    def offset(self, studs: V3 = ZERO, ldu: V3 = ZERO, rot: V3 = ZERO) -> SnapSelector:
         return replace(self, _ops=(*self._ops, (studs, ldu, rot)))
 
     def flip(self) -> SnapSelector:
@@ -530,9 +527,7 @@ def AxleHole(
     tol: float = 0.5,
 ) -> SnapSelector:
     """Selects an axle_hole by local position, index, or unique port when called with no args."""
-    return _make_selector(
-        "axle_hole", *pos, studs=studs, ldu=ldu, axis=axis, tol=tol
-    )
+    return _make_selector("axle_hole", *pos, studs=studs, ldu=ldu, axis=axis, tol=tol)
 
 
 def Axle(
