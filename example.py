@@ -24,7 +24,7 @@ def make_differential(parent: Build):
         at=frame.hole(-2, 0, 0),
         by=Axle(),
     )
-    ax_dr = m.place_part(
+    ax_in = m.place_part(
         technic.TechnicAxle3,
         color=col.Black,
         at=frame.hole(0, 0, -3).offset(studs=V3(0, 0, 0)),
@@ -36,64 +36,58 @@ def make_differential(parent: Build):
         at=ax_l.axle().offset(studs=V3(0, 0, -2)),
         rot=V3(0, 0, 165),
     )
-    g1 = m.place_part(
+    m.place_part(
         technic.TechnicGear12ToothBevel,
         color=col.Tan,
         at=ax_l.axle().offset(studs=V3(0, 0, -1)),
         by=AxleHole(),
     )
-    g2 = m.place_part(
+    m.place_part(
         technic.TechnicGear12ToothBevel,
         color=col.Tan,
         at=ax_r.axle().flip().offset(studs=V3(0, 0, -1)),
         by=AxleHole(),
     )
-    g3 = m.place_part(
+    m.place_part(
         technic.TechnicGear12ToothBevel,
         color=col.Tan,
         at=diff.pin(),
         by=AxleHole(),
     )
-    g_dr = m.place_part(
+    m.place_part(
         technic.TechnicGear20ToothDoubleBevel,
         color=col.Tan,
-        at=ax_dr.axle().flip().offset(studs=V3(0, 0, 1)),
+        at=ax_in.axle().flip().offset(studs=V3(0, 0, 1)),
         by=AxleHole(),
     )
 
-    m.expose("right", ax_r.axle())
-    m.expose("left", ax_l.axle())
+    m.expose("r-axle", ax_r.axle())
+    m.expose("l-axle", ax_l.axle().flip())
+    m.expose("input-axle", ax_in.axle())
     return m
 
-
-def make_drive_ujoint(parent: Build):
-    m = parent.child_module("drive ujoint")
-    axle1 = m.place_part(
-        technic.TechnicAxle3,
+def make_double_ujoint(parent: Build):
+    m = parent.child_module("double ujoint")
+    axle = m.place_part(
+        technic.TechnicAxle5,
         color=col.Black,
     )
     j1 = lib.u_joint(
         m,
-        attach_to=axle1.axle().offset(studs=V3(0, 0, 0.5)),
-        rot=90,
+        attach_to=axle.axle().flip().offset(studs=V3(0, 0, 1.5)),
+        rot=0,
         bend=30,
         color=col.Light_Bluish_Grey,
     )
-    axle2 = m.place_part(
-        technic.TechnicAxle5,
-        color=col.Black,
-        at=j1,
-        by=Axle().offset(studs=V3(0, 0, -1.5)),
-    )
     j2 = lib.u_joint(
         m,
-        attach_to=axle2.axle().offset(studs=V3(0, 0, 1.5)),
+        attach_to=axle.axle().offset(studs=V3(0, 0, 1.5)),
         rot=0,
         bend=-30,
         color=col.Light_Bluish_Grey,
     )
 
-    m.expose("input", axle1.axle())
+    m.expose("input", j1)
     m.expose("output", j2)
     return m
 
@@ -104,30 +98,23 @@ origin = Port(make_transform())
 
 differential_mod = make_differential(model)
 diff_front = model.place_module(
-        differential_mod,
+    differential_mod,
 )
 
-
-frame = model.place_part(
-    technic.TechnicBeam7X5WithOpenCenter5X3,
-    col.Light_Bluish_Grey,
-    at=origin.offset(studs=V3(0, 0, 10)),
-    rot=V3(0, 0, 0),
-)
-
-drv_mod = make_drive_ujoint(model)
-drv_1 = model.place_module(
-    drv_mod,
-    at=frame.hole(2, 0, 0),
+dbl_ujoint_mod = make_double_ujoint(model)
+drv_l = model.place_module(
+    dbl_ujoint_mod,
+    at=diff_front.ports["r-axle"],
     by="input",
-    studs=V3(0, 0, 0),
+    studs=V3(0, 0, -0.5),
+    rot=V3(0,0,90),
 )
-drv_2 = model.place_module(
-    drv_mod,
-    at=frame.hole(-2, 0, 0).flip(),
+drv_r = model.place_module(
+    dbl_ujoint_mod,
+    at=diff_front.ports["l-axle"],
     by="input",
-    rot=V3(0, 0, 180),
-    studs=V3(0, 0, 0),
+    studs=V3(0, 0, -0.5),
+    rot=V3(0, 0, -90),
 )
 
 
