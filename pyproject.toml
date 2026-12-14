@@ -16,3 +16,7 @@ build-backend = "uv_build"
 [tool.uv.build-backend]
 module-root = ""
 module-name = ["ldraw3snap", "ldraw-stubs"]
+
+[tool.basedpyright]
+reportImplicitStringConcatenation = false
+reportUnusedCallResult = false
